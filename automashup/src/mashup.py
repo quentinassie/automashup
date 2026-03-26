@@ -2,6 +2,10 @@ import librosa
 import numpy as np
 import warnings
 import copy
+import os
+import subprocess
+import uuid
+import soundfile as sf
 
 from automashup.src.track import Track
 import automashup.src.tempo_utils as tempo_utils
@@ -12,8 +16,16 @@ import automashup.src.mixing as mixing
 import automashup.src.postprocessing as postprocessing
 import automashup.src.concatenate as concatenate
 
+#MIXING TOOLS import
+from automashup.src.MIXING_TOOLS.mixing_tools import apply_msg_to_audio, apply_reverb
+from automashup.src.MIXING_TOOLS.vocaltreatment import *
+
+from automashup.src.end_instru_utils import get_end_sample_4_downbeats_after_true_vocal_end
+
+
+
 # %% Vanilla mashup (just bpm adjustment)
-def mashup_adjust_songscale(vocal_track_in, instrumental_tracks_in, target_loudness=-14.0, save_folder_path=None, repitch = None, add_to_save_name = ""):
+def mashup_adjust_songscale(vocal_track_in, instrumental_tracks_in, target_loudness=-14.0, save_folder_path=None, repitch = None, add_to_save_name = "", use_msg=False):
     """
     Vanilla mashup with first downbeat alignment and bpm sync.
 
@@ -31,15 +43,30 @@ def mashup_adjust_songscale(vocal_track_in, instrumental_tracks_in, target_loudn
     Returns:
         mashup: Track object
     """
+
+    # ===== MSG CONFIG =====
+    msg_repo_dir = "/media/quentin/Nouveau nom/projets/MSG"
+    msg_python = "/home/quentin/miniconda3/envs/msg/bin/python"
+
+    msg_ckpts = {
+        "bass":  "/media/quentin/Nouveau nom/projets/MSG_checkpoints/bass29netG.pt",
+        "vocals": "/media/quentin/Nouveau nom/projets/MSG_checkpoints/vocals39netG.pt"
+        #"drums": "/media/quentin/Nouveau nom/projets/MSG_checkpoints/drums29netG.pt",
+        # "other": "...",  # ajouter si dispo
+    }
+
     # Make a copy of the tracks
     vocal_track = copy.deepcopy(vocal_track_in)
     instrumental_tracks = [copy.deepcopy(track) for track in instrumental_tracks_in]
+    
 
     mashup_name = f"{vocal_track.name} - {instrumental_tracks[0].name}_adjust_songscale"
 
     # Init initial audio variables
     vocal_track_audio = vocal_track.audio 
     instrumental_tracks_audio = [track.audio for track in instrumental_tracks]
+    for elem in instrumental_tracks_audio :
+        print("shape begining track:", elem.shape)
     
     # Repitching
     match repitch:
@@ -53,7 +80,35 @@ def mashup_adjust_songscale(vocal_track_in, instrumental_tracks_in, target_loudn
             # Repitch the vocal track to match the instrumental track's key
             if mashup_key != vocal_track.key: # We save computation time if the key is already the same.
                 vocal_track_audio = vocal_track.repitch(mashup_key)
-            add_to_save_name += "_repitch_vocals_to_instrumental"
+                
+
+
+                 # ===== Vocal treatment (natural) =====
+                vocal_track_audio = apply_vocal_fx_preset(
+                    vocal_track_audio,
+                    vocal_track.sr,
+                    preset="natural",
+                )
+
+                # ===== MSG sur le vocal ===== + reverb ===============================
+                if use_msg :
+                    checkpoint_path = msg_ckpts.get("vocals")
+
+                    if checkpoint_path is not None:
+                        print("Applying MSG on stem: vocals")   
+                        vocal_track_audio = apply_msg_to_audio(
+                            vocal_track_audio,
+                            vocal_track.sr,
+                            msg_repo_dir=msg_repo_dir,
+                            msg_python=msg_python,
+                            checkpoint_path=checkpoint_path,
+                            preserve_stereo=True,
+                        )
+                        #vocal_track_audio = apply_reverb(vocal_track_audio, vocal_track.sr)
+
+                    else:
+                        print("No MSG checkpoint for vocals, skipping.")
+            add_to_save_name += "_repitch_vocals_to_instrumental_msg"
         
         case 'instrumental_to_vocals': # Repitch the instrumental tracks to match the vocal track's key
             mashup_key = vocal_track.key
@@ -87,13 +142,56 @@ def mashup_adjust_songscale(vocal_track_in, instrumental_tracks_in, target_loudn
         # Starting the song on the first downbeat
         instr_audio = instrumental_tracks_audio[idx_track][int(track.downbeats[0] * track.sr):]
 
-        # Change the bpm
-        instrumental_tracks_audio[idx_track] = track.change_tempo(new_tempo=mashup.bpm, overwrite_audio=instr_audio)
+        print(f"[BPM USED] vocal={mashup.bpm} | instru={track.bpm}")
+
+        # Change the bpm with Track's original method
+        instrumental_tracks_audio[idx_track] = track.change_tempo(
+            new_tempo=mashup.bpm,
+            overwrite_audio=instr_audio
+        )
+        
+
+        # ===== MSG ENHANCEMENT ===== + reverb (quality improvement)
+        if use_msg and repitch == "vocals_to_instrumental":
+            instrument_name = track.instrument
+            checkpoint_path = msg_ckpts.get(instrument_name)
+
+            if checkpoint_path is not None:
+                print(f"Applying MSG on stem: {instrument_name}")
+                instr_audio = apply_msg_to_audio(
+                    instr_audio,
+                    mashup.sr,
+                    msg_repo_dir=msg_repo_dir,
+                    msg_python=msg_python,
+                    checkpoint_path=checkpoint_path,
+                    preserve_stereo=False,
+                )
+                #instr_audio = apply_reverb(instr_audio, mashup.sr)
+            else:
+                print(f"No MSG checkpoint for stem: {instrument_name}, skipping.")
+
 
     mashup.audio = mixing.additive_mix(audio_vocal_cropped, instrumental_tracks_audio)
 
+
+    cut_sample = get_end_sample_4_downbeats_after_true_vocal_end(
+    vocal_audio=audio_vocal_cropped,
+    downbeats=mashup.downbeats,
+    sr=mashup.sr,
+    bpm=mashup.bpm,
+    silence_threshold_db=-40.0,
+    min_silence_downbeats=4,
+    )    
+
+    #if cut_sample < len(mashup.audio):
+        #mashup.audio = mashup.audio[:cut_sample]
+        
+
     # Normalize the mashup to the target loudness (-14 LUFS by deafult)
     mashup.audio = postprocessing.normalize_lufs(mashup.audio, mashup.sr, target_lufs=target_loudness)
+
+    if use_msg and repitch == "vocals_to_instrumental":
+        add_to_save_name += "_msg"
 
     if save_folder_path:
         # Save audio
@@ -190,6 +288,8 @@ def mashup_adjust_by_section(vocal_track_in, instrumental_tracks_in, target_loud
 
     # Concatenate main sections
     main_sections_instrumental = [concatenate.concatenate_sections(s) for s in instrumental_audio_sections]
+
+
 
     # Mix main sections
     if len(vocal_audio) != len(main_sections_instrumental[0]):

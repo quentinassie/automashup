@@ -13,4 +13,4 @@ torchaudio==2.2.2
 pydub
 pyrubberband
 pyloudnorm
-madmom@ git+https://github.com/CPJKU/madmom
+madmom @ git+https://github.com/CPJKU/madmom

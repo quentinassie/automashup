@@ -25,21 +25,37 @@ def adapt_audio_duration(audio, target_length, padding_type='constant'):
 
 def pad_audio(audio, target_length, padding_type='constant'):
     assert len(audio) <= target_length, "Audio is longer than target length, cannot pad"
-    match padding_type:
-        case 'constant':
-            padded_audio = np.pad(audio, (0, target_length - len(audio)), mode='constant', constant_values=0)
-        case 'reflect':
-            padded_audio = np.pad(audio, (0, target_length - len(audio)), mode='reflect')
-        case 'repeat':
-            padded_audio = np.pad(audio, (0, target_length - len(audio)), mode='wrap')
-        case _:
-            raise ValueError(f"Invalid padding type: {padding_type}")
+    pad_amount = target_length - len(audio)
+
+    if audio.ndim == 1:
+        match padding_type:
+            case 'constant':
+                padded_audio = np.pad(audio, (0, pad_amount), mode='constant', constant_values=0)
+            case 'reflect':
+                padded_audio = np.pad(audio, (0, pad_amount), mode='reflect')
+            case 'repeat':
+                padded_audio = np.pad(audio, (0, pad_amount), mode='wrap')
+            case _:
+                raise ValueError(f"Invalid padding type: {padding_type}")
+    else:
+        match padding_type:
+            case 'constant':
+                padded_audio = np.pad(audio, ((0, pad_amount), (0, 0)), mode='constant', constant_values=0)
+            case 'reflect':
+                padded_audio = np.pad(audio, ((0, pad_amount), (0, 0)), mode='reflect')
+            case 'repeat':
+                padded_audio = np.pad(audio, ((0, pad_amount), (0, 0)), mode='wrap')
+            case _:
+                raise ValueError(f"Invalid padding type: {padding_type}")
+
     assert len(padded_audio) == target_length, "Audio is not of the target length after padding, this is a bug."
     return padded_audio
 
 def crop_audio(audio, target_length):
     assert len(audio) >= target_length, "Audio is shorter than target length, cannot crop"
-    return audio[0:target_length]
+    if audio.ndim == 1:
+        return audio[0:target_length]
+    return audio[0:target_length, :]
 
 def adapt_start_audio(audio, start_time, sr):
     return audio[int(start_time * sr):]
@@ -65,5 +81,7 @@ def prepad_to_length(audio, target_length):
     """Prepad audio with zeros to reach target_length."""
     pad_needed = target_length - len(audio)
     if pad_needed > 0:
-        return np.concatenate([np.zeros(pad_needed), audio])
+        if audio.ndim == 1:
+            return np.concatenate([np.zeros(pad_needed), audio])
+        return np.concatenate([np.zeros((pad_needed, audio.shape[1])), audio], axis=0)
     return audio

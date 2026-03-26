@@ -17,7 +17,7 @@ def song_info_estimation(song_path, stored_data_folder):
     # Check if the track has already been processed
     struct_path = f"{stored_data_folder}/struct/{track_name}.json"
     if not os.path.exists(struct_path):
-        allin1.analyze(song_path, out_dir=f'{stored_data_folder}/struct', demix_dir=f'{stored_data_folder}/separated/four_stems', keep_byproducts=True, overwrite=False)
+        allin1.analyze(song_path, out_dir=f'{stored_data_folder}/struct', demix_dir=f'{stored_data_folder}/separated/four_stems', keep_byproducts=True, overwrite=False, device = 'cuda')
 
     # Load the metadata
     with open(struct_path, 'r') as file:
@@ -29,19 +29,38 @@ def song_info_estimation(song_path, stored_data_folder):
         with open(struct_path, 'w') as file: # update the stored metadata with the key
             json.dump(metadata, file, indent=2)
 
+    print("=== METADATA ===")
+    print("keys:", metadata.keys())
+    print("beats len:", len(metadata.get("beats", [])) if metadata.get("beats") is not None else 0)
+    print("downbeats len:", len(metadata.get("downbeats", [])) if metadata.get("downbeats") is not None else 0)
+    print("segments len:", len(metadata.get("segments", [])) if metadata.get("segments") is not None else 0)
+    print("bpm:", metadata.get("bpm"))
+    print("downbeats:", metadata.get("downbeats"))
+
     return metadata
 
 
 # %% source separation
-def load_or_compute_source_separated_songs(song_path, stored_data_folder, two_stems = True, model = 'htdemucs_ft', verbose = True):
+def load_or_compute_source_separated_songs(song_path, stored_data_folder, two_stems=True, model='htdemucs_ft', verbose=True):
     if verbose:
         print("Loading or computing source separated songs.")
 
-    source_separated_paths = load_or_compute_source_separated_paths(song_path, stored_data_folder, two_stems=two_stems, model=model, verbose=verbose)
+    source_separated_paths = load_or_compute_source_separated_paths(
+        song_path, stored_data_folder, two_stems=two_stems, model=model, verbose=verbose
+    )
 
-    source_separated_songs = [(librosa.load(path)[0], librosa.load(path)[1]) for path in source_separated_paths]
+    source_separated_songs = []
+    for path in source_separated_paths:
+        audio, sr = librosa.load(path, sr=None, mono=False)
+
+        if audio.ndim == 2:
+            audio = audio.T   # (2, n) -> (n, 2)
+
+        source_separated_songs.append((audio, sr))
 
     return source_separated_songs
+
+
 
 def load_or_compute_source_separated_paths(song_path, stored_data_folder, two_stems = True, model = 'htdemucs_ft', verbose = True):
     if verbose:

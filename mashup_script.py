@@ -11,10 +11,28 @@ from automashup.src import tempo_utils
 
 from copy import deepcopy
 
-default_data_path = "/Brain/private/a23marmo/projects/automashup/data/my_samples"
+default_data_path = "/home/quentin/Documents/song"
 default_music_path = f"{default_data_path}/audio"
 default_stored_data_path = f"{default_data_path}/intermediate_data"
 default_save_mashup_path = f"{default_data_path}/mashups_created"
+
+
+
+
+def check_metadata(metadata, song_name): #checkmetada 
+    if metadata is None:
+        raise ValueError(f"Métadonnées absentes pour {song_name}")
+
+    if metadata.get("downbeats") is None or len(metadata.get("downbeats")) == 0:
+        raise ValueError(f"Aucun downbeat détecté pour {song_name}")
+
+    if metadata.get("segments") is None or len(metadata.get("segments")) == 0:
+        raise ValueError(f"Aucun segment détecté pour {song_name}")
+
+    if metadata.get("beats") is None or len(metadata.get("beats")) == 0:
+        raise ValueError(f"Aucun beat détecté pour {song_name}")
+    
+
 
 def mashup_script(song_path_1, song_path_2, stored_data_folder = default_stored_data_path, mashup_save_folder = default_save_mashup_path, verbose = True):
 
@@ -27,6 +45,8 @@ def mashup_script(song_path_1, song_path_2, stored_data_folder = default_stored_
     song_name_1 = utils.extract_filename_from_path(song_path_1)
     # Estimate key, structure, and everything else
     metadata_1 = preprocessing.song_info_estimation(song_path_1, default_stored_data_path)
+    check_metadata(metadata_1, song_name_1)
+
 
     if verbose:
         print("Source separation.")
@@ -44,6 +64,7 @@ def mashup_script(song_path_1, song_path_2, stored_data_folder = default_stored_
     song_name_2 = utils.extract_filename_from_path(song_path_2)
     # Estimate key, structure, and everything else
     metadata_2 = preprocessing.song_info_estimation(song_path_2, default_stored_data_path)
+    check_metadata(metadata_2, song_name_1)
 
     if verbose:
         print("Source separation.")
@@ -74,92 +95,29 @@ def mashup_script(song_path_1, song_path_2, stored_data_folder = default_stored_
         print(f"  Sampling Frequency: {mashup_bass.sr}")
 
     if verbose:
-        print("Creating mashups with different techniques...")
-        print("Starting with mashup without pitch shifting nor structure alignment.")
-    mashup_result_vanilla = mashupper.mashup_adjust_songscale(vocal_track_in=mashup_vocals, instrumental_tracks_in=[mashup_bass, mashup_drums, mashup_other], save_folder_path = default_save_mashup_path)
+        print("Creating ONE mashup with MSG (structure alignment + downbeats + repitch instrumental->vocals).")
 
-    # if verbose:
-    #     print("Playing the mashup.")
-    # display(Audio(mashup_result_vanilla.audio, rate=mashup_result_vanilla.sr))
-
-    if verbose:
-        print("Mashup with repitching the vocal to the instrumental key, but no structure alignment.")
-    mashup_result_repitch_vocals_to_instrumental = mashupper.mashup_adjust_songscale(vocal_track_in=mashup_vocals, instrumental_tracks_in=[mashup_bass, mashup_drums, mashup_other], save_folder_path = default_save_mashup_path, repitch='vocals_to_instrumental')
-
-    # if verbose:
-    #     print("Playing the mashup.")
-    # display(Audio(mashup_result_repitch_vocals_to_instrumental.audio, rate=mashup_result_repitch_vocals_to_instrumental.sr))
-    
-    if verbose:
-        print("Mashup with repitching the instrumental to the vocal key, but no structure alignment.")
-    mashup_result_repitch_instrumental_to_vocals = mashupper.mashup_adjust_songscale(vocal_track_in=mashup_vocals, instrumental_tracks_in=[mashup_bass, mashup_drums, mashup_other], save_folder_path = default_save_mashup_path, repitch='instrumental_to_vocals')
-    
-    # if verbose:
-    #     print("Playing the mashup.")
-    # display(Audio(mashup_result_repitch_instrumental_to_vocals.audio, rate=mashup_result_repitch_instrumental_to_vocals.sr))
+    mashup_result = mashupper.mashup_adjust_by_section(
+        vocal_track_in=mashup_vocals,
+        instrumental_tracks_in=[mashup_bass, mashup_drums, mashup_other],
+        time_adapt_method='downbeats',
+        repitch="instrumental_to_vocals",
+        save_folder_path=mashup_save_folder,
+        add_to_save_name="result1"
+    )
 
     if verbose:
-        print("Mashup with structure alignment.")
-        print("First, aligning the instrumental to the vocal structure, each section being set to the bpm of the vocal song.")
-        print("Mashup without repitching.")
-    mashup_result_structure_bpm = mashupper.mashup_adjust_by_section(vocal_track_in=mashup_vocals, instrumental_tracks_in=[mashup_bass, mashup_drums, mashup_other], time_adapt_method='bpm', save_folder_path = default_save_mashup_path)
+        print("Done.")
+        print("Saved to:", mashup_result.path)
 
-    # if verbose:
-    #     print("Playing the mashup.")
-    # display(Audio(mashup_result_structure_bpm.audio, rate=mashup_result_structure_bpm.sr))
-
-    if verbose:
-        print("Mashup with repitching the instrumental to the vocal key.")            
-    mashup_result_structure_bpm_repitch = mashupper.mashup_adjust_by_section(vocal_track_in=mashup_vocals, instrumental_tracks_in=[mashup_bass, mashup_drums, mashup_other], time_adapt_method='bpm', repitch = "instrumental_to_vocals", save_folder_path = default_save_mashup_path)
-
-    # if verbose:
-    #     print("Playing the mashup.")
-    # display(Audio(mashup_result_structure_bpm_repitch.audio, rate=mashup_result_structure_bpm_repitch.sr))
-
-    if verbose:
-        print("Secondly, aligning the instrumental to the vocal structure, each bar of the instrumental being adapted to the size of each bar in the vocal part.")
-        print("Mashup without repitching.")
-    mashup_result_structure_db = mashupper.mashup_adjust_by_section(vocal_track_in=mashup_vocals, instrumental_tracks_in=[mashup_bass, mashup_drums, mashup_other], time_adapt_method='downbeats', save_folder_path = default_save_mashup_path)
-
-    # if verbose:
-    #     print("Playing the mashup.")
-    # display(Audio(mashup_result_structure_db.audio, rate=mashup_result_structure_db.sr))
-
-    if verbose:
-        print("Mashup with repitching the instrumental to the vocal key.")
-    mashup_result_structure_db_repitch = mashupper.mashup_adjust_by_section(vocal_track_in=mashup_vocals, instrumental_tracks_in=[mashup_bass, mashup_drums, mashup_other], time_adapt_method='downbeats', repitch = "instrumental_to_vocals", save_folder_path = default_save_mashup_path)
-
-    # if verbose:
-    #     print("Playing the mashup.")
-    # display(Audio(mashup_result_structure_db_repitch.audio, rate=mashup_result_structure_db_repitch.sr))
-
-    if verbose:
-        print("Thirdly, aligning the instrumental to the vocal structure, but the instrumental is now 2 stems separated instead of 4.")
-        print("Mashup without repitching.")
-
-    vocals_2, instru_2 = preprocessing.load_or_compute_source_separated_songs(song_path_2, default_stored_data_path, two_stems=True)
-    mashup_no_vocals = Track(song_name_2, 'no_vocals', instru_2[0], instru_2[1], metadata_2['bpm'], metadata_2['beats'], metadata_2['downbeats'], metadata_2['key'], metadata_2['segments'], metadata_2['path'])
-
-    mashup_result_structure_db = mashupper.mashup_adjust_by_section(vocal_track_in=mashup_vocals, instrumental_tracks_in=[mashup_no_vocals], time_adapt_method='downbeats', save_folder_path = default_save_mashup_path, add_to_save_name = "2_stems")
-
-    # if verbose:
-    #     print("Playing the mashup.")
-    # display(Audio(mashup_result_structure_db.audio, rate=mashup_result_structure_db.sr))
-
-    if verbose:
-        print("Mashup with repitching the instrumental to the vocal key.")
-    mashup_result_structure_db_repitch = mashupper.mashup_adjust_by_section(vocal_track_in=mashup_vocals, instrumental_tracks_in=[mashup_no_vocals], time_adapt_method='downbeats', repitch = "instrumental_to_vocals", save_folder_path = default_save_mashup_path, add_to_save_name = "2_stems")
-
-    # if verbose:
-    #     print("Playing the mashup.")
-    # display(Audio(mashup_result_structure_db_repitch.audio, rate=mashup_result_structure_db_repitch.sr))
+    return mashup_result
 
 
 
 if __name__ == "__main__":
     
-    default_song_name_1 = 'fma_Shearer_Itch.mp3'    
-    default_song_name_2 = 'rickroll.mp3'
+    default_song_name_1 = 'tournervide.wav'    
+    default_song_name_2 = 'Lorde - Team.wav'
 
     song_path_1 = f"{default_music_path}/{default_song_name_1}"
     song_path_2 = f"{default_music_path}/{default_song_name_2}"
